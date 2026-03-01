@@ -1357,3 +1357,101 @@ def test_tree_representation_error(game: gbt.Game, rational_flag: bool, data: li
     """
     with pytest.raises(gbt.UndefinedOperationError):
         game.mixed_behavior_profile(rational=rational_flag, data=data)
+
+
+def test_as_strategy_consistency():
+    """
+    Consistency Test: Verify that the expected payoff of a MixedBehaviorProfile
+    matches the expected payoff of the MixedStrategyProfile returned by as_strategy().
+    """
+    game = games.create_mixed_behav_game_efg()
+    for rational_flag in [False, True]:
+        # Create a behavior profile (initializes to uniform if no data provided)
+        behav_profile = game.mixed_behavior_profile(rational=rational_flag)
+
+        # Convert to mixed strategy profile
+        mixed_profile = behav_profile.as_strategy()
+
+        # Calculate payoffs for each player
+        for player in game.players:
+            payoff_behav = behav_profile.payoff(player)
+            payoff_mixed = mixed_profile.payoff(player)
+
+            if rational_flag:
+                assert payoff_behav == payoff_mixed
+            else:
+                assert abs(payoff_behav - payoff_mixed) < TOL
+
+
+def test_as_strategy_reference_manual_kuhn():
+    """
+    Reference Test: Manually implement Kuhn's theorem for a small game
+    and verify that as_strategy() matches the manual calculation.
+    """
+    # Create a small game with one infoset per player
+    game = games.create_mixed_behav_game_efg()
+    behav = game.mixed_behavior_profile(rational=True)
+
+    # Manually set some interesting probabilities
+    # Player 1 has one infoset with actions U1 (idx 0), D1 (idx 1)
+    behav[game.actions[0]] = gbt.Rational(1, 3) # U1
+    behav[game.actions[1]] = gbt.Rational(2, 3) # D1
+
+    # Player 2 has one infoset with actions U2 (idx 2), D2 (idx 3)
+    behav[game.actions[2]] = gbt.Rational(1, 4) # U2
+    behav[game.actions[3]] = gbt.Rational(3, 4) # D2
+
+    # Player 3 has one infoset with actions U3 (idx 4), D3 (idx 5)
+    behav[game.actions[4]] = gbt.Rational(1, 5) # U3
+    behav[game.actions[5]] = gbt.Rational(4, 5) # D3
+
+    mixed = behav.as_strategy()
+
+    # In games where each player has only one infoset,
+    # the probability of each pure strategy 's'
+    # matches the probability assigned to its defining action.
+
+    # Player 1
+    assert mixed[game.players[0].strategies[0]] == gbt.Rational(1, 3)
+    assert mixed[game.players[0].strategies[1]] == gbt.Rational(2, 3)
+
+    # Player 2
+    assert mixed[game.players[1].strategies[0]] == gbt.Rational(1, 4)
+    assert mixed[game.players[1].strategies[1]] == gbt.Rational(3, 4)
+
+    # Player 3
+    assert mixed[game.players[2].strategies[0]] == gbt.Rational(1, 5)
+    assert mixed[game.players[2].strategies[1]] == gbt.Rational(4, 5)
+
+
+def test_as_strategy_complex_reference():
+    """
+    Reference Test using a game with multiple infosets per player.
+    """
+    game = games.create_stripped_down_poker_efg()
+    behav = game.mixed_behavior_profile(rational=True)
+
+    # Alice (Player 0) has 2 infosets: "Alice has King" and "Alice has Queen"
+    # Action labels for King: "Bet", "Fold"
+    # Action labels for Queen: "Bet", "Fold"
+
+    # Assign specific probabilities
+    alice = game.players[0]
+    behav[alice.infosets[0].actions[0]] = gbt.Rational(1, 2) # King-Bet
+    behav[alice.infosets[0].actions[1]] = gbt.Rational(1, 2) # King-Fold
+    behav[alice.infosets[1].actions[0]] = gbt.Rational(1, 3) # Queen-Bet
+    behav[alice.infosets[1].actions[1]] = gbt.Rational(2, 3) # Queen-Fold
+
+    mixed = behav.as_strategy()
+
+    # Pure strategies for Alice are combinations: (King-Action, Queen-Action)
+    # Probs:
+    # 11: Bet, Bet   = 1/2 * 1/3 = 1/6
+    # 12: Bet, Fold  = 1/2 * 2/3 = 1/3
+    # 21: Fold, Bet  = 1/2 * 1/3 = 1/6
+    # 22: Fold, Fold = 1/2 * 2/3 = 1/3
+
+    assert mixed[alice.strategies[0]] == gbt.Rational(1, 6)
+    assert mixed[alice.strategies[1]] == gbt.Rational(1, 3)
+    assert mixed[alice.strategies[2]] == gbt.Rational(1, 6)
+    assert mixed[alice.strategies[3]] == gbt.Rational(1, 3)
